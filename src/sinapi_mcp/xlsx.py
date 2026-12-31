@@ -29,6 +29,11 @@ def nomes_abas(origem: str | Path) -> list[str]:
 def ler(origem: str | Path, aba: int | str = 0, formulas: bool = False) -> list[list]:
     """Linhas de uma aba (pelo índice ou pelo nome). Valores: str ou float; célula vazia vira "". Com `formulas`, a
     célula que tem fórmula vem como "=" seguido do texto dela, no lugar do valor guardado."""
+    return [vals for _, vals in ler_numerada(origem, aba, formulas)]
+
+
+def ler_numerada(origem: str | Path, aba: int | str = 0, formulas: bool = False) -> list[tuple[int, list]]:
+    """Como `ler`, com o número da linha na planilha (o atributo r da linha, não a posição na lista)."""
     if isinstance(aba, str):
         aba = nomes_abas(origem).index(aba)
     with zipfile.ZipFile(origem) as z:
@@ -42,7 +47,7 @@ def ler(origem: str | Path, aba: int | str = 0, formulas: bool = False) -> list[
         alvo = next(r.get("Target") for r in rels if r.get("Id") == rid)
         caminho = alvo.lstrip("/") if alvo.startswith("/") else "xl/" + alvo
         folha = ET.fromstring(z.read(caminho))
-    linhas: list[list] = []
+    linhas: list[tuple[int, list]] = []
     for row in folha.iter(f"{_M}row"):
         vals: list = []
         for c in row.findall("m:c", _NS):
@@ -67,5 +72,5 @@ def ler(origem: str | Path, aba: int | str = 0, formulas: bool = False) -> list[
             else:
                 val = ""
             vals.append(val)
-        linhas.append(vals)
+        linhas.append((int(row.get("r") or 0), vals))
     return linhas

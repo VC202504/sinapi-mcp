@@ -81,14 +81,15 @@ def preco(v) -> float | None:
 def ler_aba(planilha: Path, nome: str, tipo: str) -> dict[str, list[Item]]:
     """{UF: itens} de uma aba. O cabeçalho com as siglas das UFs fica nas primeiras linhas, sobre a coluna do custo."""
     # nas composições o código é uma fórmula de hiperlink (o valor guardado é zero); nos insumos, um número
-    linhas = xlsx.ler(planilha, nome, formulas=tipo == "composicao")
+    numeradas = xlsx.ler_numerada(planilha, nome, formulas=tipo == "composicao")
+    linhas = [ln for _, ln in numeradas]
     k = next((i for i, ln in enumerate(linhas[:15]) if sum(1 for c in ln if str(c).strip() in UFS) >= 20), None)
     if k is None:
         raise ErroFonte(f"a aba {nome} do SINAPI não tem o cabeçalho com as UFs (o formato mudou?)")
     cab = [str(c).strip() for c in linhas[k]]
     colunas = {uf: cab.index(uf) for uf in UFS if uf in cab}
     out: dict[str, list[Item]] = {uf: [] for uf in colunas}
-    for ln in linhas[k + 1:]:
+    for n, ln in numeradas[k + 1:]:
         if len(ln) < 4:
             continue
         cod = codigo(ln[1])
@@ -98,7 +99,7 @@ def ler_aba(planilha: Path, nome: str, tipo: str) -> dict[str, list[Item]]:
         for uf, col in colunas.items():
             v = preco(ln[col] if col < len(ln) else "")
             if v is not None and v > 0:
-                out[uf].append(Item(cod, desc, un, round(v, 2), tipo, grupo))
+                out[uf].append(Item(cod, desc, un, round(v, 2), tipo, grupo, aba=nome, linha=n))
     return out
 
 
@@ -114,5 +115,11 @@ def converter(planilha: Path) -> dict[tuple[str, str], list[Item]]:
 
 def obter(competencia: str, pasta: Path) -> dict[tuple[str, str], list[Item]]:
     """Baixa o pacote nacional da competência e devolve as bases das 27 UFs nos dois regimes."""
+    import hashlib
     pacote = baixar(url(competencia), pasta / f"sinapi-{competencia}.zip")
-    return converter(planilha_de_referencia(pacote, pasta))
+    bases = converter(planilha_de_referencia(pacote, pasta))
+    sha = hashlib.sha256(pacote.read_bytes()).hexdigest()
+    for itens in bases.values():
+        for it in itens:
+            it.url, it.arquivo, it.sha256 = url(competencia), pacote.name, sha
+    return bases

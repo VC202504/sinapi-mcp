@@ -37,6 +37,11 @@ class Item:
     preco: float
     tipo: str = ""        # composicao | insumo
     grupo: str = ""
+    url: str = ""
+    arquivo: str = ""
+    sha256: str = ""
+    aba: str = ""
+    linha: int = 0
 
 
 def rotulo_competencia(c: str) -> str:

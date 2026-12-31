@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import tempfile
 from pathlib import Path
 
@@ -68,4 +69,55 @@ def atualizar(banco: Banco, base: str, ufs: list[str] | None = None, competencia
                 gravar("CE", regime, versao, seinfra.obter(regime, endereco, pasta, inseguro))
         else:
             raise ErroFonte(f"base desconhecida: {base} (use SINAPI, SICRO, ORSE ou SEINFRA)")
+    return gravados
+
+
+def _sha256(caminho: Path) -> str:
+    return hashlib.sha256(caminho.read_bytes()).hexdigest()
+
+
+def _marcar(itens, url: str, arquivo: str, sha: str) -> None:
+    for it in itens:
+        it.url, it.arquivo, it.sha256 = url, arquivo, sha
+
+
+def importar_arquivo(banco: Banco, base: str, caminho: str | Path, competencia: str, ufs: list[str] | None = None,
+                     regime: str | None = None, minimo: dict[str, int] | None = None) -> list[Pacote]:
+    """Importa um arquivo oficial que o usuário já baixou (planilha, zip ou 7z), sem acessar o site."""
+    base = base.upper()
+    caminho = Path(caminho)
+    if not caminho.is_file():
+        raise ErroFonte(f"arquivo não encontrado: {caminho}")
+    if not competencia:
+        raise ErroFonte("diga a competência do arquivo (AAAA-MM, ou a versão da SEINFRA)")
+    minimo = MINIMO if minimo is None else minimo
+    sha = _sha256(caminho)
+    gravados: list[Pacote] = []
+
+    def gravar(uf: str, reg: str, itens) -> None:
+        if len(itens) < minimo.get(base, 0):
+            return
+        _marcar(itens, "", caminho.name, sha)
+        gravados.append(banco.importar(base, uf, reg, competencia, itens))
+
+    if base == "SINAPI":
+        with tempfile.TemporaryDirectory(prefix="sinapi-mcp-") as t:
+            pasta = Path(t)
+            planilha = sinapi.planilha_de_referencia(caminho, pasta) if caminho.suffix.lower() == ".zip" else caminho
+            for (uf, reg), itens in sorted(sinapi.converter(planilha).items()):
+                if (not ufs or uf in ufs) and (regime is None or reg == regime):
+                    gravar(uf, reg, itens)
+    elif base == "SICRO":
+        if not ufs or len(ufs) != 1:
+            raise ErroFonte("no SICRO, diga a UF do arquivo (ex.: PB)")
+        with tempfile.TemporaryDirectory(prefix="sinapi-mcp-") as t:
+            pasta = Path(t)
+            planilhas = [caminho] if caminho.suffix.lower() == ".xlsx" else sicro.extrair(caminho, pasta)
+            gravar(ufs[0].upper(), "", sicro.converter(planilhas))
+    elif base == "SEINFRA":
+        gravar("CE", regime or "sd", seinfra.converter(caminho))
+    else:
+        raise ErroFonte("a importação manual vale para SINAPI, SICRO e SEINFRA (o ORSE não tem arquivo oficial aberto)")
+    if not gravados:
+        raise ErroFonte("o arquivo não rendeu itens suficientes para gravar (o formato mudou?)")
     return gravados

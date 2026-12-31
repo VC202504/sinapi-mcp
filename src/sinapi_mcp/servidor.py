@@ -13,7 +13,7 @@ except ImportError:                             # 1.x
 
 from . import bdi as _bdi
 from .atualizar import atualizar
-from .banco import COM_REGIME, Banco, Linha
+from .banco import COM_REGIME, Banco, Linha, origem
 from .modelo import BASES, REGIMES, UF_FIXA, UFS, ErroFonte, rotulo_competencia
 from .orcamento import orcar as _orcar
 
@@ -84,7 +84,8 @@ async def atualizar_base(base: str, ufs: list[str] | None = None, competencia: s
     base: SINAPI, SICRO, ORSE ou SEINFRA.
     ufs: obrigatório no SICRO (ex.: ["PB", "PE"]); no SINAPI filtra as UFs (sem filtro entram as 27).
     competencia: "AAAA-MM" (na SEINFRA, a versão, ex. "028"); vazio = a mais recente publicada.
-    O SINAPI leva cerca de um minuto; o ORSE, alguns minutos."""
+    O SINAPI leva cerca de um minuto; o ORSE, alguns minutos.
+    Se o site bloquear o download, use importar_arquivo com a planilha ou o zip já baixado."""
     avisos: list[str] = []
     try:
         pacs = await anyio.to_thread.run_sync(
@@ -96,6 +97,21 @@ async def atualizar_base(base: str, ufs: list[str] | None = None, competencia: s
     comps = sorted({p.competencia for p in pacs})
     return (f"Gravados {len(pacs)} pacote(s) de {base.upper()} ({', '.join(rotulo_competencia(c) for c in comps)}), "
             f"{sum(p.itens for p in pacs):,} preços.".replace(",", ".") + ("\n" + "\n".join(avisos) if avisos else ""))
+
+
+@mcp.tool()
+def importar_arquivo(caminho: str, base: str, competencia: str, uf: str | None = None, regime: str | None = None) -> str:
+    """Importa um arquivo oficial já baixado (SINAPI xlsx ou zip, SICRO xlsx/7z/zip, SEINFRA zip), sem acessar o site.
+
+    competencia: "AAAA-MM" (na SEINFRA, a versão). uf: obrigatória no SICRO; no SINAPI filtra (vazio = 27 UFs)."""
+    from .atualizar import importar_arquivo as _importar
+    ufs = [_uf(uf)] if uf else None
+    try:
+        pacs = _importar(banco(), base, caminho, competencia, ufs, regime, minimo={})
+    except ErroFonte as e:
+        return f"Não foi possível importar: {e}"
+    return (f"Gravados {len(pacs)} pacote(s) de {base.upper()} a partir de {caminho}, "
+            f"{sum(p.itens for p in pacs)} preços.")
 
 
 @mcp.tool()
@@ -150,7 +166,8 @@ def detalhar_item(codigo: str, base: str = "SINAPI", uf: str | None = None, regi
     linhas = [f"**{it.base} {it.codigo}** ({it.tipo or 'item'}): {it.descricao}", f"Unidade: {it.unidade}"]
     if it.grupo:
         linhas.append(f"Grupo: {it.grupo}")
-    linhas += ["", "| Fonte | Preço (sem BDI) |", "|---|---:|"] + [f"| {_fonte(x)} | {reais(x.preco)} |" for x in precos[:120]]
+    linhas += ["", "| Fonte | Preço (sem BDI) | Origem |", "|---|---:|---|"] + [
+        f"| {_fonte(x)} | {reais(x.preco)} | {origem(x) or '—'} |" for x in precos[:120]]
     return "\n".join(linhas)
 
 

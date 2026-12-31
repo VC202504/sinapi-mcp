@@ -23,6 +23,12 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("base", choices=["SINAPI", "SICRO", "ORSE", "SEINFRA", "sinapi", "sicro", "orse", "seinfra"])
     a.add_argument("--uf", default="", help="UFs separadas por vírgula (obrigatório no SICRO)")
     a.add_argument("--competencia", default=None, help="AAAA-MM (vazio = a mais recente)")
+    imp = sub.add_parser("importar", help="importa um arquivo oficial já baixado, sem acessar o site")
+    imp.add_argument("base", choices=["SINAPI", "SICRO", "SEINFRA", "sinapi", "sicro", "seinfra"])
+    imp.add_argument("arquivo")
+    imp.add_argument("--competencia", required=True, help="AAAA-MM (na SEINFRA, a versão)")
+    imp.add_argument("--uf", default="", help="UFs separadas por vírgula (obrigatório no SICRO)")
+    imp.add_argument("--regime", default=None, choices=["sd", "cd"])
     b = sub.add_parser("buscar", help="busca no banco local")
     b.add_argument("texto")
     b.add_argument("--uf", default=None)
@@ -47,6 +53,18 @@ def main(argv: list[str] | None = None) -> int:
         try:
             pacs = atualizar(servidor.banco(), args.base, ufs, args.competencia,
                              aviso=lambda m: print(m, file=sys.stderr, flush=True))
+        except ErroFonte as e:
+            print(f"erro: {e}", file=sys.stderr)
+            return 1
+        print(f"{len(pacs)} pacote(s) gravado(s), {sum(p.itens for p in pacs)} preços, em {servidor.banco().caminho}")
+        return 0
+    if args.cmd == "importar":
+        from .atualizar import importar_arquivo
+        from .modelo import ErroFonte
+        ufs = [u.strip() for u in args.uf.split(",") if u.strip()]
+        try:
+            pacs = importar_arquivo(servidor.banco(), args.base, args.arquivo, args.competencia, ufs or None,
+                                    args.regime, minimo={})
         except ErroFonte as e:
             print(f"erro: {e}", file=sys.stderr)
             return 1

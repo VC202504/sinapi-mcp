@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .banco import COM_REGIME, Banco
+from .banco import COM_REGIME, Banco, origem
 from .modelo import REGIMES, rotulo_competencia
 
 
@@ -46,7 +46,7 @@ def orcar(banco: Banco, itens: list[dict], uf: str | None, regime: str | None = 
         p = precos[0]
         total = round(qtd * p.preco, 2)
         reg = REGIMES.get(p.regime, "") if p.base in COM_REGIME else ""
-        fonte = " ".join(x for x in (p.base, p.uf, rotulo_competencia(p.competencia), reg) if x)
+        fonte = " ".join(x for x in (p.base, p.uf, rotulo_competencia(p.competencia), reg, origem(p)) if x)
         o.linhas.append(LinhaOrcamento(base, cod, p.descricao, p.unidade, qtd, p.preco, total, fonte))
     o.custo_direto = round(sum(x.total for x in o.linhas), 2)
     o.total = round(o.custo_direto * (1 + bdi / 100), 2)
