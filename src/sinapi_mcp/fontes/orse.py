@@ -51,9 +51,13 @@ def periodos_de(pagina: str) -> list[str]:
 def itens_de(pagina: str, grupo: str = "") -> list[Item]:
     """Serviços de uma página de resultado: código, descrição, unidade e custo unitário (sem BDI)."""
     out = []
-    celulas = [_texto(c) for c in _CELULA.findall(pagina)]
-    for k in range(0, len(celulas) - 3, 4):                  # quatro células por serviço
-        cod, desc, un, custo = celulas[k:k + 4]
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", pagina, re.S | re.I):
+        celulas = [_texto(c) for c in _CELULA.findall(tr)]
+        if not celulas:
+            continue
+        if len(celulas) != 4:
+            raise ErroFonte(f"linha do ORSE com {len(celulas)} células; o esperado são 4")
+        cod, desc, un, custo = celulas
         try:
             preco = float(custo.replace(".", "").replace(",", "."))
         except ValueError:
@@ -61,6 +65,18 @@ def itens_de(pagina: str, grupo: str = "") -> list[Item]:
         if cod and desc and preco > 0:
             out.append(Item(cod, desc, un, preco, "composicao", grupo))
     return out
+
+
+def conferir_pagina(pagina: str, periodo: str, grupo: str, pagina_n: int, total: int) -> None:
+    """A página precisa dizer qual página é, quando há mais de uma, e não pode ser de outro período."""
+    texto = html.unescape(pagina)
+    mt = _PAGINAS.search(texto)
+    if total > 1 and (mt is None or int(mt.group(1)) != pagina_n or int(mt.group(2)) != total):
+        raise ErroFonte(f"a página {pagina_n} do ORSE não confere com a paginação pedida")
+    if periodo and periodo not in texto and pagina_n > 1:
+        raise ErroFonte("a página do ORSE não é do período pedido")
+    if grupo and grupo not in texto and "CorpoTabela" not in pagina and pagina_n == 1:
+        raise ErroFonte("a página do ORSE não é do grupo pedido")
 
 
 def _grupos(inicio: str) -> list[tuple[str, str]]:
@@ -98,15 +114,25 @@ def obter(competencia: str | None = None, progresso=None, pausa: float = PAUSA) 
         pagina = s.ler(URL + "?tarefa=consultar", {"sltFonte": "ORSE", "sltPeriodo": periodo, "sltGrupoServico": gid,
                                                    "rdbCriterio": "2", "txtDescricao": "", "Submit": "Consultar"})
         mt = _PAGINAS.search(html.unescape(pagina))
+        if mt is None and "CorpoTabela" in pagina and "Página" in html.unescape(pagina):
+            raise ErroFonte("a paginação do ORSE mudou de texto")
         total, k = (int(mt.group(2)) if mt else 1), 1
+        vistos = 0
         while True:
-            for i in itens_de(pagina, nome):
+            conferir_pagina(pagina, periodo, gid, k, total)
+            lidos = itens_de(pagina, nome)
+            if not lidos and "CorpoTabela" in pagina:
+                raise ErroFonte(f"a página {k} do grupo {gid} do ORSE não rendeu serviços")
+            vistos += 1
+            for i in lidos:
                 itens.setdefault(i.codigo, i)
             if k >= total:
                 break
             k += 1
             time.sleep(pausa)
             pagina = s.ler(f"{URL}?tarefa=consultar&page={k}")
+        if vistos != total:
+            raise ErroFonte(f"o grupo {gid} do ORSE rendeu {vistos} página(s), não {total}")
         if progresso:
             progresso(n, len(grupos))
         time.sleep(pausa)

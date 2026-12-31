@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .banco import Banco, Pacote
 from .fontes import orse, seinfra, sicro, sinapi
+from .fontes import normalizar_competencia
 from .modelo import UFS, ErroFonte
 
 # abaixo disto o arquivo veio quebrado ou o formato mudou: não grava
@@ -23,13 +24,14 @@ def atualizar(banco: Banco, base: str, ufs: list[str] | None = None, competencia
     for u in ufs:
         if u not in UFS:
             raise ErroFonte(f"UF desconhecida: {u}")
-    gravados: list[Pacote] = []
+    if competencia:
+        competencia = normalizar_competencia(competencia)
+    pendentes: list[tuple[str, str, str, list]] = []
 
-    def gravar(uf: str, regime: str, comp: str, itens) -> None:
+    def guardar(uf: str, regime: str, comp: str, itens) -> None:
         if len(itens) < minimo.get(base, 0):
-            aviso(f"{base} {uf} {regime} {comp}: só {len(itens)} itens; não gravado (o formato da fonte mudou?)")
-            return
-        gravados.append(banco.importar(base, uf, regime, comp, itens))
+            raise ErroFonte(f"{base} {uf} {regime} {comp}: só {len(itens)} itens; nada gravado (o formato da fonte mudou?)")
+        pendentes.append((uf, regime, comp, itens))
 
     with tempfile.TemporaryDirectory(prefix="sinapi-mcp-") as t:
         pasta = Path(t)
@@ -38,7 +40,7 @@ def atualizar(banco: Banco, base: str, ufs: list[str] | None = None, competencia
             aviso(f"SINAPI {comp}: baixando o pacote nacional da Caixa (cerca de 16 MB)")
             for (uf, regime), itens in sorted(sinapi.obter(comp, pasta).items()):
                 if not ufs or uf in ufs:
-                    gravar(uf, regime, comp, itens)
+                    guardar(uf, regime, comp, itens)
         elif base == "SICRO":
             if not ufs:
                 raise ErroFonte("o SICRO é publicado por UF: diga quais (ex.: PB, PE)")
@@ -51,21 +53,26 @@ def atualizar(banco: Banco, base: str, ufs: list[str] | None = None, competencia
                 else:
                     comp, endereco = sicro.mais_recente(uf)
                 aviso(f"SICRO {uf} {comp}: baixando do site do DNIT")
-                gravar(uf, "", comp, sicro.obter(uf, endereco, pasta))
+                guardar(uf, "", comp, sicro.obter(uf, endereco, pasta))
         elif base == "ORSE":
             aviso("ORSE: lendo a consulta pública da CEHOP grupo a grupo (leva alguns minutos)")
             comp, itens = orse.obter(competencia, lambda n, tot: aviso(f"  grupo {n} de {tot}") if n % 25 == 0 else None)
-            gravar("SE", "", comp, itens)
+            guardar("SE", "", comp, itens)
         elif base == "SEINFRA":
             for regime in ("sd", "cd"):
                 versao, endereco, inseguro = seinfra.versao_no_site(regime)
                 if competencia and competencia != versao:
-                    aviso(f"SEINFRA: o site só oferece a versão em vigor ({versao}), não a {competencia}")
-                if inseguro:
-                    aviso("SEINFRA: o site respondeu com certificado inválido; a tabela foi lida assim mesmo, "
-                          "confira alguns preços no site oficial")
+                    raise ErroFonte(f"a SEINFRA só oferece a versão {versao}, não a {competencia}")
                 aviso(f"SEINFRA {regime} versão {versao}: baixando")
-                gravar("CE", regime, versao, seinfra.obter(regime, endereco, pasta, inseguro))
+                guardar("CE", regime, versao, seinfra.obter(regime, endereco, pasta, inseguro))
         else:
             raise ErroFonte(f"base desconhecida: {base} (use SINAPI, SICRO, ORSE ou SEINFRA)")
+    gravados: list[Pacote] = []
+    try:
+        for uf, regime, comp, itens in pendentes:
+            gravados.append(banco.importar(base, uf, regime, comp, itens))
+    except Exception:
+        for p in gravados:
+            banco.apagar_pacote(p)
+        raise
     return gravados

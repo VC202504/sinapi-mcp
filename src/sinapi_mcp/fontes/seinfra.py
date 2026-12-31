@@ -40,12 +40,10 @@ def versao_no_site(regime: str) -> tuple[str, str, bool]:
         with abrir(pagina) as r:
             txt = r.read().decode("utf-8", "replace")
     except urllib.error.URLError as e:
-        # o certificado do servidor da SEINFRA às vezes está vencido ou incompleto: lê mesmo assim e avisa
-        if not _certificado_ruim(e):
-            raise ErroFonte(f"o site da SEINFRA não respondeu ({e})") from e
-        inseguro = True
-        with abrir(pagina, inseguro=True) as r:
-            txt = r.read().decode("utf-8", "replace")
+        if _certificado_ruim(e):
+            raise ErroFonte("o certificado TLS da SEINFRA não conferiu; a verificação não é desligada. "
+                            "Baixe a tabela no site oficial e importe o arquivo manualmente.") from e
+        raise ErroFonte(f"o site da SEINFRA não respondeu ({e})") from e
     m = re.search(r'href="((\d+(?:\.\d+)?)---[^"]*-html\.zip)', txt)
     if not m:
         raise ErroFonte("a página de download da SEINFRA não trouxe a versão da tabela (o site mudou?)")
@@ -63,6 +61,8 @@ def _txt(t: str) -> str:
 def converter(pacote: Path) -> list[Item]:
     """Serviços (com o grupo) e insumos da tabela."""
     with zipfile.ZipFile(pacote) as z:
+        if sum(i.file_size for i in z.infolist()) > 200 * 1024 * 1024:
+            raise ErroFonte("o pacote da SEINFRA passa do tamanho máximo ao descompactar")
         paginas = {n.rsplit("/", 1)[-1]: n for n in z.namelist() if n.lower().endswith(".html")}
 
         def ler(nome: str) -> str:

@@ -50,6 +50,9 @@ def main(argv: list[str] | None = None) -> int:
         except ErroFonte as e:
             print(f"erro: {e}", file=sys.stderr)
             return 1
+        if not pacs:
+            print("erro: nada gravado", file=sys.stderr)
+            return 1
         print(f"{len(pacs)} pacote(s) gravado(s), {sum(p.itens for p in pacs)} preços, em {servidor.banco().caminho}")
         return 0
     if args.cmd == "buscar":

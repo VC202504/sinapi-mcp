@@ -131,6 +131,11 @@ class Banco:
 
     # ------------------------------------------------------------------ leitura
 
+    def apagar_pacote(self, pacote: Pacote) -> None:
+        with self.con:
+            self.con.execute("DELETE FROM preco WHERE pacote=?", (pacote.id,))
+            self.con.execute("DELETE FROM pacote WHERE id=?", (pacote.id,))
+
     def pacotes(self, base: str | None = None) -> list[Pacote]:
         sql = "SELECT id, base, uf, regime, competencia, itens, importado FROM pacote"
         args: tuple = ()

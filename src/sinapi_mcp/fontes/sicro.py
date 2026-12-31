@@ -68,10 +68,33 @@ def achar(uf: str, competencia: str) -> str | None:
                 txt = r.read(2_000_000).decode("utf-8", "replace")
         except (urllib.error.URLError, OSError):
             continue
-        m = re.search(r'href="([^"]+\.(?:7z|zip|rar))"', txt, re.I)
-        if m:
-            return m.group(1) if m.group(1).startswith("http") else pagina.rsplit("/", 1)[0] + "/" + m.group(1)
+        for bruto in re.findall(r'href="([^"]+\.(?:7z|zip|rar))"', txt, re.I):
+            seguro = endereco_do_link(bruto, pagina)
+            if seguro:
+                return seguro
     return None
+
+
+DOMINIOS_SICRO = {"www.gov.br", "gov.br"}
+
+
+def endereco_do_link(href: str, pagina: str) -> str | None:
+    """HTTPS no domínio do DNIT, e só .7z ou .zip. Link absoluto com barra inicial é montado no gov.br."""
+    from urllib.parse import urljoin, urlparse
+    if href.lower().endswith(".rar"):
+        return None
+    if href.startswith("//"):
+        return None
+    if href.startswith("/"):
+        href = "https://www.gov.br" + href
+    elif not href.startswith("http"):
+        href = urljoin(pagina if pagina.endswith("/") else pagina.rsplit("/", 1)[0] + "/", href)
+    p = urlparse(href)
+    if p.scheme != "https" or (p.hostname or "") not in DOMINIOS_SICRO:
+        return None
+    if not p.path.lower().endswith((".7z", ".zip")):
+        return None
+    return href
 
 
 def mais_recente(uf: str, ate: str | None = None) -> tuple[str, str]:
@@ -105,6 +128,8 @@ def extrair(pacote: Path, pasta: Path) -> list[Path]:
         with zipfile.ZipFile(pacote) as z:
             for n in z.namelist():
                 if _quer(n):
+                    if z.getinfo(n).file_size > 200 * 1024 * 1024:
+                        raise ErroFonte("planilha do SICRO passa do tamanho máximo ao descompactar")
                     (pasta / n.replace("\\", "/").rsplit("/", 1)[-1]).write_bytes(z.read(n))
         return sorted(pasta.glob("*.xlsx"))
     try:
