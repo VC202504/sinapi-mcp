@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from . import leitura
 from .banco import COM_REGIME, Banco
 from .modelo import REGIMES, rotulo_competencia
 
@@ -37,6 +38,10 @@ def orcar(banco: Banco, itens: list[dict], uf: str | None, regime: str | None = 
     for it in itens:
         base = str(it.get("base") or base_padrao).upper()
         cod = str(it["codigo"]).strip().upper()
+        if cod.isdigit():
+            achado = banco.item(str(it.get("base") or base_padrao), cod)
+            if achado:
+                cod = achado.codigo
         qtd = float(it.get("quantidade", 1))
         pac = banco.escolher_pacote(base, uf, regime, competencia)
         precos = banco.precos_do_item(base, cod, pac.uf, pac.regime, pac.competencia) if pac else []
@@ -44,10 +49,10 @@ def orcar(banco: Banco, itens: list[dict], uf: str | None, regime: str | None = 
             o.sem_preco.append(f"{base} {cod}")
             continue
         p = precos[0]
-        total = round(qtd * p.preco, 2)
+        total = leitura.arredondar(qtd * p.preco, 2)
         reg = REGIMES.get(p.regime, "") if p.base in COM_REGIME else ""
         fonte = " ".join(x for x in (p.base, p.uf, rotulo_competencia(p.competencia), reg) if x)
         o.linhas.append(LinhaOrcamento(base, cod, p.descricao, p.unidade, qtd, p.preco, total, fonte))
-    o.custo_direto = round(sum(x.total for x in o.linhas), 2)
-    o.total = round(o.custo_direto * (1 + bdi / 100), 2)
+    o.custo_direto = leitura.arredondar(sum(x.total for x in o.linhas), 2)
+    o.total = leitura.arredondar(o.custo_direto * (1 + bdi / 100), 2)
     return o

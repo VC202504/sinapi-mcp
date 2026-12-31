@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .banco import Banco, Pacote
 from .fontes import orse, seinfra, sicro, sinapi
+from .leitura import Relatorio
 from .modelo import UFS, ErroFonte
 
 # abaixo disto o arquivo veio quebrado ou o formato mudou: não grava
@@ -36,9 +37,11 @@ def atualizar(banco: Banco, base: str, ufs: list[str] | None = None, competencia
         if base == "SINAPI":
             comp = competencia or sinapi.mais_recente()
             aviso(f"SINAPI {comp}: baixando o pacote nacional da Caixa (cerca de 16 MB)")
-            for (uf, regime), itens in sorted(sinapi.obter(comp, pasta).items()):
+            rel = Relatorio()
+            for (uf, regime), itens in sorted(sinapi.obter(comp, pasta, rel).items()):
                 if not ufs or uf in ufs:
                     gravar(uf, regime, comp, itens)
+            aviso(rel.texto(f"SINAPI {comp}"))
         elif base == "SICRO":
             if not ufs:
                 raise ErroFonte("o SICRO é publicado por UF: diga quais (ex.: PB, PE)")

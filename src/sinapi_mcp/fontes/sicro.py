@@ -17,7 +17,11 @@ import urllib.error
 import zipfile
 from pathlib import Path
 
-from .. import xlsx
+from .. import leitura, xlsx
+
+
+def numero_preco(v):
+    return leitura.numero(v)
 from ..modelo import ErroFonte, Item
 from . import abrir, baixar
 
@@ -136,18 +140,13 @@ def _planilha(caminho: Path, tipo: str) -> list[Item]:
     for ln in linhas[k + 1:]:
         if len(ln) < 4 or not str(ln[0]).strip():
             continue
-        v = ln[3]
-        if not isinstance(v, (int, float)):
-            try:
-                v = float(str(v).replace(".", "").replace(",", "."))
-            except ValueError:
-                continue
-        if v <= 0:
+        n = leitura.preco(ln[3])
+        if n is None:
             continue
-        cod = str(ln[0]).strip()
-        if cod.endswith(".0"):
-            cod = cod[:-2]
-        out.append(Item(cod, str(ln[1]).strip(), str(ln[2]).strip(), round(float(v), 4), tipo, ""))
+        cod = leitura.codigo(ln[0]) or str(ln[0]).strip()
+        if not cod:
+            continue
+        out.append(Item(cod, str(ln[1]).strip(), str(ln[2]).strip(), leitura.arredondar(n, 4), tipo, ""))
     return out
 
 

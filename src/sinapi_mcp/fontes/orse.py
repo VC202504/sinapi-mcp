@@ -15,7 +15,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .. import leitura
 from ..modelo import AGENTE, ErroFonte, Item
+
+
+def numero_preco(v):
+    return leitura.numero(v)
 
 URL = "https://orse.cehop.se.gov.br/servicosargumento.asp"
 PAUSA = 0.4       # s entre as páginas
@@ -54,12 +59,9 @@ def itens_de(pagina: str, grupo: str = "") -> list[Item]:
     celulas = [_texto(c) for c in _CELULA.findall(pagina)]
     for k in range(0, len(celulas) - 3, 4):                  # quatro células por serviço
         cod, desc, un, custo = celulas[k:k + 4]
-        try:
-            preco = float(custo.replace(".", "").replace(",", "."))
-        except ValueError:
-            continue
-        if cod and desc and preco > 0:
-            out.append(Item(cod, desc, un, preco, "composicao", grupo))
+        n = leitura.preco(custo)
+        if cod and desc and n is not None:
+            out.append(Item(cod, desc, un, float(n), "composicao", grupo))
     return out
 
 

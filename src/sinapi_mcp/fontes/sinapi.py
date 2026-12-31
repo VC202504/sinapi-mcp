@@ -12,7 +12,7 @@ import urllib.error
 import zipfile
 from pathlib import Path
 
-from .. import xlsx
+from .. import leitura, xlsx
 from ..modelo import UFS, ErroFonte, Item
 from . import abrir, baixar, meses_ate
 
@@ -59,26 +59,16 @@ def codigo(v) -> str:
     if s.startswith("="):
         m = re.search(r",\s*\"?(\d+)\"?\)\s*$", s)
         return m.group(1) if m else ""
-    m = re.match(r"(\d+)", s)
-    return m.group(1) if m else ""
+    return leitura.codigo(v)
 
 
 def preco(v) -> float | None:
-    """O custo vem como número ou como texto ("1.234,56" ou "1234.56")."""
-    if isinstance(v, (int, float)):
-        return float(v)
-    t = str(v).strip()
-    if not t or t.startswith("="):
-        return None
-    if "," in t:
-        t = t.replace(".", "").replace(",", ".")
-    try:
-        return float(t)
-    except ValueError:
-        return None
+    """O custo vem como número ou como texto ("1.234,56", "1.234" ou "1234.56")."""
+    n = leitura.preco(v)
+    return float(n) if n is not None else None
 
 
-def ler_aba(planilha: Path, nome: str, tipo: str) -> dict[str, list[Item]]:
+def ler_aba(planilha: Path, nome: str, tipo: str, relatorio: leitura.Relatorio | None = None) -> dict[str, list[Item]]:
     """{UF: itens} de uma aba. O cabeçalho com as siglas das UFs fica nas primeiras linhas, sobre a coluna do custo."""
     # nas composições o código é uma fórmula de hiperlink (o valor guardado é zero); nos insumos, um número
     linhas = xlsx.ler(planilha, nome, formulas=tipo == "composicao")
@@ -86,33 +76,54 @@ def ler_aba(planilha: Path, nome: str, tipo: str) -> dict[str, list[Item]]:
     if k is None:
         raise ErroFonte(f"a aba {nome} do SINAPI não tem o cabeçalho com as UFs (o formato mudou?)")
     cab = [str(c).strip() for c in linhas[k]]
-    colunas = {uf: cab.index(uf) for uf in UFS if uf in cab}
+    faltam = [uf for uf in UFS if uf not in cab]
+    if faltam:
+        raise ErroFonte(f"a aba {nome} do SINAPI não traz as 27 UFs; faltam: {', '.join(faltam)}")
+    colunas = {uf: cab.index(uf) for uf in UFS}
     out: dict[str, list[Item]] = {uf: [] for uf in colunas}
+    vistos: dict[str, set[str]] = {uf: set() for uf in colunas}
     for ln in linhas[k + 1:]:
         if len(ln) < 4:
             continue
+        if relatorio:
+            relatorio.lidas += 1
         cod = codigo(ln[1])
         if not cod:
+            if relatorio:
+                relatorio.descartar("código inválido")
             continue
         grupo, desc, un = str(ln[0] or "").strip(), str(ln[2] or "").strip(), str(ln[3] or "").strip()
         for uf, col in colunas.items():
-            v = preco(ln[col] if col < len(ln) else "")
-            if v is not None and v > 0:
-                out[uf].append(Item(cod, desc, un, round(v, 2), tipo, grupo))
+            bruto = ln[col] if col < len(ln) else ""
+            motivo = leitura.motivo_preco(bruto)
+            if motivo:
+                if relatorio:
+                    relatorio.descartar(motivo)
+                continue
+            if cod in vistos[uf]:
+                if relatorio:
+                    relatorio.duplicadas += 1
+                out[uf] = [x for x in out[uf] if x.codigo != cod]
+            vistos[uf].add(cod)
+            n = leitura.preco(bruto)
+            out[uf].append(Item(cod, desc, un, leitura.arredondar(n, 2), tipo, grupo))
+            if relatorio:
+                relatorio.gravadas += 1
     return out
 
 
-def converter(planilha: Path) -> dict[tuple[str, str], list[Item]]:
+def converter(planilha: Path, relatorio: leitura.Relatorio | None = None) -> dict[tuple[str, str], list[Item]]:
     """{(UF, regime): itens} com composições e insumos."""
     out: dict[tuple[str, str], list[Item]] = {}
     for regime, (comp, ins) in ABAS.items():
-        a, b = ler_aba(planilha, comp, "composicao"), ler_aba(planilha, ins, "insumo")
+        a = ler_aba(planilha, comp, "composicao", relatorio)
+        b = ler_aba(planilha, ins, "insumo", relatorio)
         for uf in a:
             out[(uf, regime)] = a[uf] + b.get(uf, [])
     return out
 
 
-def obter(competencia: str, pasta: Path) -> dict[tuple[str, str], list[Item]]:
+def obter(competencia: str, pasta: Path, relatorio: leitura.Relatorio | None = None) -> dict[tuple[str, str], list[Item]]:
     """Baixa o pacote nacional da competência e devolve as bases das 27 UFs nos dois regimes."""
     pacote = baixar(url(competencia), pasta / f"sinapi-{competencia}.zip")
-    return converter(planilha_de_referencia(pacote, pasta))
+    return converter(planilha_de_referencia(pacote, pasta), relatorio)

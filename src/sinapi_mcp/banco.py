@@ -15,6 +15,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from .leitura import mesmo_codigo
 from .modelo import UF_FIXA, Item
 
 ESQUEMA = """
@@ -167,8 +168,13 @@ class Banco:
         extra = [tipo] if tipo else []
         campos = ("i.base, i.codigo, i.descricao, i.unidade, i.tipo, i.grupo, p.valor, k.uf, k.regime, k.competencia "
                   "FROM item i JOIN preco p ON p.item=i.id JOIN pacote k ON k.id=p.pacote")
-        exatos = self._linhas(f"SELECT {campos} WHERE i.codigo=? AND k.id IN ({ids}){filtro_tipo}",
-                              [texto.strip().upper(), *extra])
+        pedido = texto.strip().upper()
+        if pedido.isdigit() or (pedido[:1].isalpha() and pedido[1:].isdigit()):
+            candidatos = self._linhas(f"SELECT {campos} WHERE k.id IN ({ids}){filtro_tipo}", extra)
+            exatos = [x for x in candidatos if mesmo_codigo(x.codigo, pedido)]
+        else:
+            exatos = self._linhas(f"SELECT {campos} WHERE i.codigo=? AND k.id IN ({ids}){filtro_tipo}",
+                                  [pedido, *extra])
         achados = []
         for juncao in (" ", " OR "):              # todas as palavras; se nada, as que houver
             q = consulta_fts(texto, juncao)
@@ -183,16 +189,25 @@ class Banco:
         return (exatos + [x for x in achados if (x.base, x.codigo, x.uf) not in vistos])[:limite]
 
     def item(self, base: str, codigo: str) -> Linha | None:
+        pedido = codigo.strip().upper()
         r = self.con.execute("SELECT base, codigo, descricao, unidade, tipo, grupo FROM item WHERE base=? AND codigo=?",
-                             (base.upper(), codigo.strip().upper())).fetchone()
-        return Linha(*r) if r else None
+                             (base.upper(), pedido)).fetchone()
+        if r:
+            return Linha(*r)
+        if pedido.isdigit():
+            for row in self.con.execute("SELECT base, codigo, descricao, unidade, tipo, grupo FROM item WHERE base=?",
+                                        (base.upper(),)):
+                if mesmo_codigo(row[1], pedido):
+                    return Linha(*row)
+        return None
 
     def precos_do_item(self, base: str, codigo: str, uf: str | None = None, regime: str | None = None,
                        competencia: str | None = None) -> list[Linha]:
         """Todos os preços guardados de um item, filtrando por UF, regime e competência."""
         sql = ("SELECT i.base, i.codigo, i.descricao, i.unidade, i.tipo, i.grupo, p.valor, k.uf, k.regime, k.competencia "
                "FROM item i JOIN preco p ON p.item=i.id JOIN pacote k ON k.id=p.pacote WHERE i.base=? AND i.codigo=?")
-        args: list = [base.upper(), codigo.strip().upper()]
+        guardado = self.item(base, codigo)
+        args: list = [base.upper(), guardado.codigo if guardado else codigo.strip().upper()]
         for campo, v in (("k.uf", uf and uf.upper()), ("k.regime", regime if base.upper() in COM_REGIME else None),
                          ("k.competencia", competencia)):
             if v:

@@ -17,7 +17,12 @@ import urllib.error
 import zipfile
 from pathlib import Path
 
+from .. import leitura
 from ..modelo import ErroFonte, Item
+
+
+def numero_preco(v):
+    return leitura.numero(v)
 from . import abrir, baixar
 
 RAIZ = "https://sin.seinfra.ce.gov.br/site-seinfra/siproce"
@@ -53,7 +58,10 @@ def versao_no_site(regime: str) -> tuple[str, str, bool]:
 
 
 def _num(t: str) -> float:
-    return float(t.strip().replace(".", "").replace(",", "."))
+    n = leitura.numero(t)
+    if n is None:
+        raise ValueError(t)
+    return float(n)
 
 
 def _txt(t: str) -> str:
@@ -85,7 +93,7 @@ def converter(pacote: Path) -> list[Item]:
                 except ValueError:
                     continue
                 if v > 0 and cod not in itens:
-                    itens[cod] = Item(cod, _txt(desc), _txt(un), round(v, 4), "composicao", grupo)
+                    itens[cod] = Item(cod, _txt(desc), _txt(un), leitura.arredondar(v, 4), "composicao", grupo)
         for nome in paginas:
             if not re.fullmatch(r"I\d+\.html", nome):
                 continue
@@ -97,7 +105,8 @@ def converter(pacote: Path) -> list[Item]:
             except ValueError:
                 continue
             if v > 0:
-                itens.setdefault(m.group(1), Item(m.group(1), _txt(m.group(2)), _txt(m.group(4)), round(v, 4), "insumo", ""))
+                itens.setdefault(m.group(1), Item(m.group(1), _txt(m.group(2)), _txt(m.group(4)),
+                                                 leitura.arredondar(v, 4), "insumo", ""))
     return list(itens.values())
 
 
