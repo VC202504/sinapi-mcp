@@ -203,18 +203,32 @@ def orcar(itens: list[dict], uf: str | None = None, regime: str = "sd", competen
 
 @mcp.tool()
 def calcular_bdi(ac: float, sg: float, r: float, df: float, lucro: float, iss: float = 0.0, pis: float = 0.65,
-                 cofins: float = 3.00, cprb: float = 0.0, tipo_obra: str = "edificacoes") -> str:
+                 cofins: float = 3.00, cprb: float = 0.0, tipo_obra: str = "edificacoes",
+                 regime: str | None = None, competencia: str | None = None, cbs: float | None = None,
+                 ibs: float | None = None, redutor_setorial: float | None = None,
+                 redutor_compras_publicas: float = 0.0) -> str:
     """BDI pela fórmula do Acórdão 2622/2013-TCU, comparando cada componente com as faixas do acórdão.
 
     Valores em %: ac (administração central), sg (seguro + garantia), r (risco), df (despesas financeiras), lucro,
     iss (alíquota efetiva sobre o faturamento), pis, cofins, cprb (4,5 no regime desonerado; senão 0).
-    tipo_obra: edificacoes, rodovias_ferrovias, saneamento, energia, portuarias ou fornecimento."""
+    tipo_obra: edificacoes, rodovias_ferrovias, saneamento, energia, portuarias ou fornecimento.
+    regime: "atual" ou "reforma"; vazio usa a competencia ("AAAA-MM") e, sem ela, o regime atual.
+    Na reforma, cbs e ibs são as alíquotas antes dos redutores (em 2027, 10,4 e 0,1 se omitidas).
+    redutor_setorial: padrão 50 na construção (LC 214/2025, art. 261) e 0 no fornecimento.
+    redutor_compras_publicas: padrão 0; em 2027 o valor oficial é 39,7, com as exceções do art. 472."""
     try:
-        res = _bdi.calcular(ac, sg, r, df, lucro, pis, cofins, iss, cprb, tipo_obra)
+        res = _bdi.calcular(ac, sg, r, df, lucro, pis, cofins, iss, cprb, tipo_obra, regime, competencia,
+                            cbs, ibs, redutor_setorial, redutor_compras_publicas)
     except ValueError as e:
         return str(e)
     linhas = [f"**BDI = {pct(res.bdi)}** (tributos {pct(res.tributos)})",
-              "Fórmula: ((1 + AC + S + R + G) × (1 + DF) × (1 + L)) / (1 − I) − 1"]
+              f"Regime: {res.regime}",
+              f"Fórmula: {res.formula}"]
+    if res.aliquotas:
+        a = res.aliquotas
+        linhas.append(f"CBS {pct(a['cbs'])} e IBS {pct(a['ibs'])}; efetivas {pct(a['cbs_efetiva'])} e "
+                      f"{pct(a['ibs_efetiva'])} (redutor setorial {pct(a['redutor_setorial'])}, "
+                      f"compras públicas {pct(a['redutor_compras_publicas'])}).")
     faixas = _bdi.FAIXAS_TCU.get(tipo_obra)
     if faixas:
         valores = {"AC": ac, "SG": sg, "R": r, "DF": df, "L": lucro, "BDI": res.bdi}
@@ -225,6 +239,8 @@ def calcular_bdi(ac: float, sg: float, r: float, df: float, lucro: float, iss: f
         linhas.append("\nConfira as faixas no texto oficial do acórdão antes de usar em processo.")
     else:
         linhas.append(f"\nTipo de obra sem faixa de referência: {tipo_obra} (use: {', '.join(_bdi.FAIXAS_TCU)}).")
+    if res.avisos:
+        linhas += ["", *res.avisos]
     return "\n".join(linhas)
 
 

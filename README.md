@@ -43,7 +43,7 @@ Custo direto: **R$ 17.518,62** · BDI (22,12 %): R$ 3.875,12 · Total com BDI: *
 | `detalhar_item` | Descrição completa, grupo e todos os preços guardados do item (evolução no tempo) |
 | `comparar_ufs` | O mesmo item em todas as UFs, do mais barato ao mais caro, com a diferença para a média |
 | `orcar` | Código × quantidade × preço, com BDI sobre o custo direto |
-| `calcular_bdi` | Fórmula do Acórdão 2622/2013-TCU e comparação com as faixas por tipo de obra |
+| `calcular_bdi` | Fórmula do Acórdão 2622/2013-TCU e comparação com as faixas por tipo de obra. Com `regime="reforma"` ou `competencia` a partir de 2027-03, usa a fórmula de transição (IBS/CBS por fora, ISS por dentro) |
 | `bases_disponiveis` | O que já está no banco local |
 
 ## Bases
@@ -119,6 +119,12 @@ assistente de IA ⇄ MCP (stdio) ⇄ sinapi-mcp ⇄ banco SQLite local (busca de
 Ferramenta de apoio. Preço de referência não substitui a análise do profissional habilitado, e o orçamento final, a ART
 e as escolhas de composição continuam sendo responsabilidade de quem assina. Confira as faixas de BDI no texto oficial
 do acórdão antes de usar em processo. O projeto não tem vínculo com a Caixa, o IBGE, o DNIT, a CEHOP ou a SEINFRA.
+
+O BDI sem `regime` e sem `competencia` continua no Acórdão 2622/2013 (PIS, Cofins, ISS e CPRB por dentro). A cobrança
+de CBS e IBS começa em 01/03/2027. Nesse regime a fórmula é a de transição apresentada pelo TCU em 2026: IBS e CBS
+entram por fora e o ISS permanece no denominador. Em 2027 os padrões são CBS 10,4 % e IBS 0,1 %; o redutor da
+construção é 50 % (LC 214/2025, art. 261). O redutor de compras públicas de 2027 é 39,7 % e só entra se for informado,
+porque o art. 472 tem exceções. Fora de 2027, informe `cbs` (e `ibs` fora de 2027–2028).
 
 ## Contribuindo
 
