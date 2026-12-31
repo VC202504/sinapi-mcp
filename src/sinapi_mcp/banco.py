@@ -65,6 +65,7 @@ class Linha:
     uf: str = ""
     regime: str = ""
     competencia: str = ""
+    aproximado: bool = False
 
 
 RADICAL = 6      # palavras longas viram prefixo do radical: "bombeado" acha "bombeável", "cerâmico" acha "cerâmica"
@@ -170,6 +171,7 @@ class Banco:
         exatos = self._linhas(f"SELECT {campos} WHERE i.codigo=? AND k.id IN ({ids}){filtro_tipo}",
                               [texto.strip().upper(), *extra])
         achados = []
+        aproximado = False
         for juncao in (" ", " OR "):              # todas as palavras; se nada, as que houver
             q = consulta_fts(texto, juncao)
             if not q:
@@ -178,7 +180,11 @@ class Banco:
                                    f"AND k.id IN ({ids}){filtro_tipo} ORDER BY bm25(item_fts, 4.0, 1.0) LIMIT ?",
                                    [q, *extra, limite])
             if achados or exatos:
+                aproximado = juncao == " OR " and bool(achados)
                 break
+        if aproximado:
+            for x in achados:
+                x.aproximado = True
         vistos = {(x.base, x.codigo, x.uf) for x in exatos}
         return (exatos + [x for x in achados if (x.base, x.codigo, x.uf) not in vistos])[:limite]
 

@@ -70,7 +70,7 @@ def test_orcamento(banco):
                       {"codigo": "999999", "quantidade": 1}], "PB", "sd", None, bdi=25)
     assert o.custo_direto == 1048.40 + 72.00
     assert o.total == round(1120.40 * 1.25, 2)
-    assert o.sem_preco == ["SINAPI 999999"]
+    assert o.sem_preco == ["SINAPI 999999: código inexistente"]
 
 
 def test_bdi_formula_do_tcu():

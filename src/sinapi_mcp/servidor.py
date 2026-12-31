@@ -111,8 +111,11 @@ def buscar_precos(texto: str, uf: str | None = None, base: str | None = None, re
     tipo: "composicao" ou "insumo"; vazio = os dois."""
     uf = _uf(uf)
     bases = [base.upper()] if base else list(BASES)
-    pacs, faltam = [], []
+    pacs, faltam, outras = [], [], []
     for b in bases:
+        if uf and not base and b in UF_FIXA and UF_FIXA[b] != uf:
+            outras.append(f"{b}/{UF_FIXA[b]}")
+            continue
         p = banco().escolher_pacote(b, uf, regime, competencia)
         if p:
             pacs.append(p)
@@ -131,6 +134,11 @@ def buscar_precos(texto: str, uf: str | None = None, base: str | None = None, re
         linhas.append(f"| {x.base} | {x.codigo} | {_celula(x.descricao)} | {x.unidade} | {reais(x.preco)} | {_fonte(x)} |")
     if not uf and not base:
         linhas.append("\nSINAPI e SICRO ficaram de fora porque são por UF: informe a UF para incluí-los.")
+    if outras:
+        linhas.append("\nBases de outra UF ficaram de fora desta busca (" + ", ".join(outras)
+                      + "). Peça a base pelo nome para consultá-las.")
+    if any(x.aproximado for x in achados):
+        linhas.append("\nResultado aproximado: nenhuma descrição tinha todas as palavras; a busca usou qualquer uma delas.")
     return "\n".join(linhas)
 
 
@@ -161,7 +169,7 @@ def comparar_ufs(codigo: str, base: str = "SINAPI", regime: str = "sd", competen
     if b in UF_FIXA:
         return f"A base {b} é de uma UF só ({UF_FIXA[b]})."
     if not competencia:
-        comps = [p.competencia for p in banco().pacotes(b)]
+        comps = [p.competencia for p in banco().pacotes(b) if b not in COM_REGIME or p.regime == regime]
         if not comps:
             return f"Nenhum pacote de {b} no banco. Chame atualizar_base."
         competencia = max(comps)
@@ -180,14 +188,21 @@ def comparar_ufs(codigo: str, base: str = "SINAPI", regime: str = "sd", competen
 
 @mcp.tool()
 def orcar(itens: list[dict], uf: str | None = None, regime: str = "sd", competencia: str | None = None,
-          bdi: float = 0.0, base: str = "SINAPI") -> str:
+          bdi: float = 0.0, base: str = "SINAPI", outras_bases: bool = False) -> str:
     """Monta um orçamento rápido: código × quantidade × preço da base, com o BDI (%) sobre o custo direto.
 
     itens: [{"codigo": "103324", "quantidade": 85.4}, {"codigo": "C1234", "quantidade": 10, "base": "SEINFRA"}].
-    base: a base usada quando o item não diz a sua."""
-    o = _orcar(banco(), itens, _uf(uf), regime, competencia, bdi, base)
+    base: a base usada quando o item não diz a sua.
+    outras_bases: se verdadeiro, inclui ORSE e SEINFRA mesmo quando a UF pedida não é SE nem CE."""
+    try:
+        o = _orcar(banco(), itens, _uf(uf), regime, competencia, bdi, base, outras_bases)
+    except ValueError as e:
+        return str(e)
     if not o.linhas:
-        return "Nenhum item com preço. Confira os códigos, a UF e se a base foi baixada (atualizar_base)."
+        extra = ""
+        if o.sem_preco or o.fora:
+            extra = " " + "; ".join(o.sem_preco + o.fora)
+        return "Nenhum item com preço. Confira os códigos, a UF e se a base foi baixada (atualizar_base)." + extra
     linhas = ["| # | Código | Descrição | Un. | Qtd. | Unitário | Total | Fonte |",
               "|---:|---|---|---|---:|---:|---:|---|"]
     for k, x in enumerate(o.linhas, 1):
@@ -198,6 +213,10 @@ def orcar(itens: list[dict], uf: str | None = None, regime: str = "sd", competen
                f"BDI ({pct(o.bdi)}): {reais(o.total - o.custo_direto)}", f"Total com BDI: **{reais(o.total)}**"]
     if o.sem_preco:
         linhas.append(f"\nSem preço (fora do total): {', '.join(o.sem_preco)}")
+    if o.fora:
+        linhas.append("Fora do total, outra UF: " + "; ".join(o.fora))
+    if o.avisos:
+        linhas += ["", *o.avisos]
     return "\n".join(linhas)
 
 
