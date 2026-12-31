@@ -225,6 +225,8 @@ def calcular_bdi(ac: float, sg: float, r: float, df: float, lucro: float, iss: f
         linhas.append("\nConfira as faixas no texto oficial do acórdão antes de usar em processo.")
     else:
         linhas.append(f"\nTipo de obra sem faixa de referência: {tipo_obra} (use: {', '.join(_bdi.FAIXAS_TCU)}).")
+    if res.avisos:
+        linhas += ["", *res.avisos]
     return "\n".join(linhas)
 
 
